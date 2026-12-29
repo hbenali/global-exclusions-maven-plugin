@@ -2,6 +2,7 @@ package io.github.hbenali.globalexclusions;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -45,6 +46,8 @@ public class GlobalExclusionsParticipant extends AbstractMavenLifecycleParticipa
     private static final Logger LOG = LoggerFactory.getLogger(GlobalExclusionsParticipant.class);
     private static final String PLUGIN_KEY = "io.github.hbenali:global-exclusions-maven-plugin";
     private static final String PREFIX = "globalExclusions.";
+    /** Deliberately outside the {@code globalExclusions.} namespace, where every property is a ban. */
+    private static final String FAIL = "global-exclusions.fail";
     private static final Pattern PART = Pattern.compile("[A-Za-z0-9_.-]+|\\*");
 
     private final RepositorySystem repositorySystem;
@@ -81,15 +84,50 @@ public class GlobalExclusionsParticipant extends AbstractMavenLifecycleParticipa
         Set<Rule> unused = new LinkedHashSet<>();
         configured.values().forEach(unused::addAll);
         boolean complete = true;
+        List<String> found = new ArrayList<>();
         for (Map.Entry<MavenProject, List<Rule>> entry : configured.entrySet()) {
             // Report first: once the exclusions are in place the banned artifacts are gone from the graph.
-            complete &= report(session, entry.getKey(), entry.getValue(), unused, declared);
-            exclude(entry.getKey(), entry.getValue());
+            MavenProject project = entry.getKey();
+            boolean fail = failMode(session, project);
+            boolean read = report(session, project, entry.getValue(), unused, declared, fail ? found : null);
+            complete &= read;
+            if (!fail) {
+                exclude(project, entry.getValue());
+            } else if (!read) {
+                found.add(project.getArtifactId() + ": the dependency graph could not be read, so it cannot be checked");
+            }
         }
         if (complete) {
             unused.forEach(rule -> LOG.warn("Global exclusion {} matched nothing in this build", rule));
         }
         failOn(declared);
+        if (!found.isEmpty()) {
+            throw new MavenExecutionException(
+                    "Banned dependencies found:\n  " + String.join("\n  ", found), (Throwable) null);
+        }
+    }
+
+    /** On if the command line, the project, an active profile or any parent asks for it: nothing can turn it off. */
+    private static boolean failMode(MavenSession session, MavenProject project) throws MavenExecutionException {
+        List<Properties> sources = new ArrayList<>();
+        sources.add(session.getUserProperties());
+        for (MavenProject current = project; current != null; current = current.getParent()) {
+            sources.add(current.getModel().getProperties());
+            sources.add(current.getOriginalModel().getProperties());
+            current.getActiveProfiles().forEach(profile -> sources.add(profile.getProperties()));
+        }
+        boolean fail = false;
+        for (Properties properties : sources) {
+            String value = properties.getProperty(FAIL);
+            if (value == null || value.contains("${")) {
+                continue;
+            }
+            if (!value.trim().equals("true") && !value.trim().equals("false")) {
+                throw invalid(FAIL + " is '" + value + "', expected true or false", project);
+            }
+            fail |= value.trim().equals("true");
+        }
+        return fail;
     }
 
     /** Ignoring a configuration block would mean bans that silently do not apply. */
@@ -177,9 +215,13 @@ public class GlobalExclusionsParticipant extends AbstractMavenLifecycleParticipa
         }
     }
 
-    /** Logs each banned artifact with one path to it. Returns false if the graph could not be read. */
+    /**
+     * Finds each banned artifact, with one path per direct dependency that brings it in. They are logged, or added to
+     * {@code found} in fail mode. Returns false if the graph could not be read.
+     */
     private boolean report(
-            MavenSession session, MavenProject project, List<Rule> rules, Set<Rule> unused, List<String> declared) {
+            MavenSession session, MavenProject project, List<Rule> rules, Set<Rule> unused, List<String> declared,
+            List<String> found) {
         ArtifactTypeRegistry types = RepositoryUtils.newArtifactTypeRegistry(artifactHandlers);
         CollectRequest request = new CollectRequest();
         request.setRepositories(project.getRemoteProjectRepositories());
@@ -195,6 +237,8 @@ public class GlobalExclusionsParticipant extends AbstractMavenLifecycleParticipa
                     new DefaultRepositorySystemSession(session.getRepositorySession());
             repositorySession.setWorkspaceReader(
                     new ReactorPoms(session.getAllProjects(), repositorySession.getWorkspaceReader()));
+            // In fail mode nothing is removed, so only what really ends up in the tree may fail the build.
+            Map<String, String> winners = found == null ? null : resolved(repositorySession, request);
             // No conflict resolution: a subtree that loses a version conflict now can win it once a banned node is
             // gone, so its bans are in effect and must be seen.
             repositorySession.setDependencyGraphTransformer(null);
@@ -203,9 +247,18 @@ public class GlobalExclusionsParticipant extends AbstractMavenLifecycleParticipa
             DependencyNode root = repositorySystem
                     .collectDependencies(repositorySession, request)
                     .getRoot();
-            Map<String, String> removed = new LinkedHashMap<>();
-            Set<List<DependencyNode>> visited = Collections.newSetFromMap(new IdentityHashMap<>());
-            root.getChildren().forEach(child -> find(child, "", rules, unused, removed, visited));
+            Map<String, List<String>> removed = new LinkedHashMap<>();
+            for (DependencyNode child : root.getChildren()) {
+                Map<String, String> paths = new LinkedHashMap<>();
+                Set<List<DependencyNode>> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+                if (winners != null) {
+                    // A ban that only sits below a version-conflict loser is still wanted: not "matched nothing".
+                    markUsed(child, rules, unused, Collections.newSetFromMap(new IdentityHashMap<>()));
+                }
+                find(child, "", rules, unused, winners, paths, visited);
+                paths.forEach((artifact, path) ->
+                        removed.computeIfAbsent(artifact, key -> new ArrayList<>()).add(path));
+            }
             // A root child that still matches was declared under other coordinates and relocated here.
             for (DependencyNode child : root.getChildren()) {
                 Artifact artifact = child.getArtifact();
@@ -221,31 +274,64 @@ public class GlobalExclusionsParticipant extends AbstractMavenLifecycleParticipa
                     }
                 }
             }
-            removed.forEach((artifact, detail) ->
-                    LOG.info("{}: excluding {} {}", project.getArtifactId(), artifact, detail));
+            removed.forEach((artifact, paths) -> paths.forEach(path -> {
+                if (found == null) {
+                    LOG.info("{}: excluding {} {}", project.getArtifactId(), artifact, path);
+                } else {
+                    found.add(project.getArtifactId() + ": " + artifact + " " + path);
+                }
+            }));
             return true;
         } catch (DependencyCollectionException e) {
-            LOG.warn("{}: exclusions applied, but the report is unavailable: {}",
-                    project.getArtifactId(), e.getMessage());
+            LOG.warn("{}: {}the dependency graph could not be read: {}", project.getArtifactId(),
+                    found == null ? "exclusions applied, but the report is unavailable, " : "", e.getMessage());
             return false;
         }
     }
 
+    /** The version that wins each artifact's conflict, for everything left in the tree. */
+    private Map<String, String> resolved(DefaultRepositorySystemSession repositorySession, CollectRequest request)
+            throws DependencyCollectionException {
+        List<DependencyNode> pending = new ArrayList<>(
+                repositorySystem.collectDependencies(repositorySession, request).getRoot().getChildren());
+        Map<String, String> winners = new HashMap<>();
+        Set<DependencyNode> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        while (!pending.isEmpty()) {
+            DependencyNode node = pending.remove(pending.size() - 1);
+            if (seen.add(node)) {
+                winners.put(conflictKey(node.getArtifact()), node.getArtifact().getBaseVersion());
+                pending.addAll(node.getChildren());
+            }
+        }
+        return winners;
+    }
+
+    private static String conflictKey(Artifact artifact) {
+        return artifact.getGroupId() + ":" + artifact.getArtifactId() + ":" + artifact.getExtension() + ":"
+                + artifact.getClassifier();
+    }
+
     /** {@code visited} holds child lists already walked: without conflict resolution the graph repeats them. */
     private static void find(DependencyNode node, String path, List<Rule> rules, Set<Rule> unused,
-            Map<String, String> removed, Set<List<DependencyNode>> visited) {
+            Map<String, String> winners, Map<String, String> removed, Set<List<DependencyNode>> visited) {
         Artifact artifact = node.getArtifact();
         String coordinates = artifact.getGroupId() + ":" + artifact.getArtifactId() + ":" + artifact.getVersion();
+        if (winners != null && !artifact.getBaseVersion().equals(winners.get(conflictKey(artifact)))) {
+            return; // not in the tree, and neither is anything it would bring through this path
+        }
         for (Rule rule : rules) {
             if (matches(rule, node)) {
                 markUsed(node, rules, unused, Collections.newSetFromMap(new IdentityHashMap<>()));
                 removed.putIfAbsent(coordinates, "via " + path);
-                return;
+                if (winners == null) {
+                    return; // excluding it takes its whole subtree
+                }
+                break; // nothing is removed in fail mode: what is below is in the tree too
             }
         }
         if (visited.add(node.getChildren())) {
             String next = path.isEmpty() ? coordinates : path + " > " + coordinates;
-            node.getChildren().forEach(child -> find(child, next, rules, unused, removed, visited));
+            node.getChildren().forEach(child -> find(child, next, rules, unused, winners, removed, visited));
         }
     }
 

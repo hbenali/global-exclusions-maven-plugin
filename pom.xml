@@ -6,7 +6,7 @@
 
   <groupId>io.github.hbenali</groupId>
   <artifactId>global-exclusions-maven-plugin</artifactId>
-  <version>0.1.1</version>
+  <version>0.2.0</version>
   <packaging>maven-plugin</packaging>
 
   <name>Global Exclusions Maven Plugin</name>
@@ -18,6 +18,19 @@
       <url>https://opensource.org/license/mit</url>
     </license>
   </licenses>
+
+  <developers>
+    <developer>
+      <id>hbenali</id>
+      <name>Houssem Ben Ali</name>
+      <url>https://github.com/hbenali</url>
+    </developer>
+  </developers>
+  <scm>
+    <connection>scm:git:https://github.com/hbenali/global-exclusions-maven-plugin.git</connection>
+    <developerConnection>scm:git:https://github.com/hbenali/global-exclusions-maven-plugin.git</developerConnection>
+    <url>https://github.com/hbenali/global-exclusions-maven-plugin</url>
+  </scm>
 
   <prerequisites>
     <maven>3.9.0</maven>
@@ -89,4 +102,68 @@
       </plugin>
     </plugins>
   </build>
+  <profiles>
+    <!-- What Maven Central requires: sources, javadoc and signatures. Publishing is reviewed by hand in the portal. -->
+    <profile>
+      <id>central</id>
+      <build>
+        <plugins>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-source-plugin</artifactId>
+          <version>3.5.0</version>
+          <executions>
+            <execution>
+              <id>sources</id>
+              <goals>
+                <goal>jar-no-fork</goal>
+              </goals>
+            </execution>
+          </executions>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-javadoc-plugin</artifactId>
+          <version>3.12.0</version>
+          <configuration>
+            <doclint>all,-missing</doclint>
+            <failOnWarnings>true</failOnWarnings>
+          </configuration>
+          <executions>
+            <execution>
+              <id>javadoc</id>
+              <goals>
+                <goal>jar</goal>
+              </goals>
+            </execution>
+          </executions>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-gpg-plugin</artifactId>
+          <version>3.2.8</version>
+          <executions>
+            <execution>
+              <id>sign</id>
+              <phase>verify</phase>
+              <goals>
+                <goal>sign</goal>
+              </goals>
+            </execution>
+          </executions>
+        </plugin>
+        <plugin>
+          <groupId>org.sonatype.central</groupId>
+          <artifactId>central-publishing-maven-plugin</artifactId>
+          <version>0.12.0</version>
+          <extensions>true</extensions>
+          <configuration>
+            <publishingServerId>central</publishingServerId>
+            <autoPublish>false</autoPublish>
+          </configuration>
+        </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>

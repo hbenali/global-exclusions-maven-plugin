@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>it</groupId><artifactId>fail-mode-conflict-loser</artifactId><version>1.0</version>
+  <properties>
+    <globalExclusions.a>t:banned</globalExclusions.a>
+    <global-exclusions.fail>true</global-exclusions.fail>
+  </properties>
+  <repositories><repository><id>fixtures</id><url>file://${project.basedir}/repo</url>
+    <!-- hand-written fixtures without checksums, which Maven 4 refuses by default -->
+    <releases><checksumPolicy>ignore</checksumPolicy></releases></repository></repositories>
+  <dependencies><dependency><groupId>t</groupId><artifactId>lib</artifactId><version>2</version></dependency><dependency><groupId>t</groupId><artifactId>wrapper</artifactId><version>1</version></dependency></dependencies>
+  <build><plugins><plugin>
+    <groupId>io.github.hbenali</groupId><artifactId>global-exclusions-maven-plugin</artifactId>
+    <version>@project.version@</version><extensions>true</extensions>
+  </plugin></plugins></build>
+</project>
