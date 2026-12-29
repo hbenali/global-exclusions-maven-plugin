@@ -3,14 +3,9 @@
 Ban an artifact once and remove it from every module's dependency tree, instead of repeating `<exclusion>` on each
 dependency ([apache/maven#4412](https://github.com/apache/maven/issues/4412)).
 
-**Status: early release.** Not on Maven Central. Install it into your local repository from the
-[latest release](https://github.com/hbenali/global-exclusions-maven-plugin/releases/latest):
-
-```sh
-mvn install:install-file -Dfile=global-exclusions-maven-plugin-0.2.1.jar -DpomFile=global-exclusions-maven-plugin-0.2.1.pom
-```
-
-or build it from source with `mvn install`. MIT licensed.
+**Status: early release**, on
+[Maven Central](https://central.sonatype.com/artifact/io.github.hbenali/global-exclusions-maven-plugin): declare the
+plugin and Maven downloads it. MIT licensed.
 
 ## Use
 
@@ -56,6 +51,11 @@ one that path asks for, which may not be the one Maven picks. What sits below a 
 A child or profile can turn this on, never off. The build also fails if a dependency graph cannot be read.
 
 A ban applies only to the modules that declare or inherit it: put it in the common parent.
+
+## Overhead
+
+On Apache Flink 1.20.0 (about 180 modules), `mvn -o validate` took 4.0 s without the plugin, 4.2 s with one ban and
+4.4 s in fail mode: medians of five runs, warm local repository, Java 25, Maven 3.9.16.
 
 ## Limits
 
