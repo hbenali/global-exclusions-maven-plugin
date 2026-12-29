@@ -1,0 +1,264 @@
+package io.github.hbenali.globalexclusions;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Properties;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import javax.inject.Inject;
+import javax.inject.Named;
+import javax.inject.Singleton;
+import org.apache.maven.AbstractMavenLifecycleParticipant;
+import org.apache.maven.MavenExecutionException;
+import org.apache.maven.RepositoryUtils;
+import org.apache.maven.artifact.handler.manager.ArtifactHandlerManager;
+import org.apache.maven.execution.MavenSession;
+import org.apache.maven.model.Dependency;
+import org.apache.maven.model.DependencyManagement;
+import org.apache.maven.model.Exclusion;
+import org.apache.maven.model.Plugin;
+import org.apache.maven.model.Profile;
+import org.apache.maven.project.MavenProject;
+import org.eclipse.aether.DefaultRepositorySystemSession;
+import org.eclipse.aether.RepositorySystem;
+import org.eclipse.aether.artifact.Artifact;
+import org.eclipse.aether.artifact.ArtifactTypeRegistry;
+import org.eclipse.aether.collection.CollectRequest;
+import org.eclipse.aether.collection.DependencyCollectionException;
+import org.eclipse.aether.graph.DependencyNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Adds the banned artifacts as exclusions to every declared dependency before Maven resolves them. */
+@Named
+@Singleton
+public class GlobalExclusionsParticipant extends AbstractMavenLifecycleParticipant {
+
+    private static final Logger LOG = LoggerFactory.getLogger(GlobalExclusionsParticipant.class);
+    private static final String PLUGIN_KEY = "io.github.hbenali:global-exclusions-maven-plugin";
+    private static final String PREFIX = "globalExclusions.";
+    private static final Pattern PART = Pattern.compile("[A-Za-z0-9_.-]+|\\*");
+
+    private final RepositorySystem repositorySystem;
+    private final ArtifactHandlerManager artifactHandlers;
+
+    @Inject
+    public GlobalExclusionsParticipant(RepositorySystem repositorySystem, ArtifactHandlerManager artifactHandlers) {
+        this.repositorySystem = repositorySystem;
+        this.artifactHandlers = artifactHandlers;
+    }
+
+    @Override
+    public void afterProjectsRead(MavenSession session) throws MavenExecutionException {
+        Map<MavenProject, List<Rule>> configured = new LinkedHashMap<>();
+        List<String> declared = new ArrayList<>();
+        for (MavenProject project : session.getProjects()) {
+            rejectConfiguration(project);
+            List<Rule> rules = rules(project);
+            if (rules.isEmpty()) {
+                continue;
+            }
+            configured.put(project, rules);
+            for (Dependency dependency : project.getDependencies()) {
+                for (Rule rule : rules) {
+                    if (rule.matches(dependency.getGroupId(), dependency.getArtifactId())) {
+                        declared.add(project.getArtifactId() + " declares " + dependency.getGroupId() + ":"
+                                + dependency.getArtifactId() + ", banned by " + rule);
+                    }
+                }
+            }
+        }
+        failOn(declared);
+
+        Set<Rule> unused = new LinkedHashSet<>();
+        configured.values().forEach(unused::addAll);
+        boolean complete = true;
+        for (Map.Entry<MavenProject, List<Rule>> entry : configured.entrySet()) {
+            // Report first: once the exclusions are in place the banned artifacts are gone from the graph.
+            complete &= report(session, entry.getKey(), entry.getValue(), unused, declared);
+            exclude(entry.getKey(), entry.getValue());
+        }
+        if (complete) {
+            unused.forEach(rule -> LOG.warn("Global exclusion {} matched nothing in this build", rule));
+        }
+        failOn(declared);
+    }
+
+    /** Ignoring a configuration block would mean bans that silently do not apply. */
+    private static void rejectConfiguration(MavenProject project) throws MavenExecutionException {
+        Plugin plugin = project.getPlugin(PLUGIN_KEY);
+        if (plugin != null && (plugin.getConfiguration() != null || !plugin.getExecutions().isEmpty())) {
+            throw invalid("the plugin takes no <configuration> or <executions>, use " + PREFIX + "* properties",
+                    project);
+        }
+    }
+
+    /** An exclusion cannot remove a direct declaration, so the ban would silently not apply. */
+    private static void failOn(List<String> declared) throws MavenExecutionException {
+        if (!declared.isEmpty()) {
+            throw new MavenExecutionException(
+                    "Banned dependencies declared directly:\n  " + String.join("\n  ", declared), (Throwable) null);
+        }
+    }
+
+    /**
+     * The rules of the project and of all its parents, one per {@code globalExclusions.*} property. Maven merges
+     * properties by name, so a child or a profile reusing a name would replace a ban: read what each POM says too.
+     */
+    private static List<Rule> rules(MavenProject project) throws MavenExecutionException {
+        Set<Rule> rules = new LinkedHashSet<>();
+        for (MavenProject current = project; current != null; current = current.getParent()) {
+            add(rules, current.getModel().getProperties(), current);
+            addWritten(rules, current.getOriginalModel().getProperties(), current);
+            // Two active profiles can reuse a name too.
+            for (Profile profile : current.getActiveProfiles()) {
+                addWritten(rules, profile.getProperties(), current);
+            }
+        }
+        return List.copyOf(rules);
+    }
+
+    /** A placeholder is only meaningful once interpolated, which the effective model has already done. */
+    private static void addWritten(Set<Rule> rules, Properties written, MavenProject project)
+            throws MavenExecutionException {
+        Properties literal = new Properties();
+        literal.putAll(written);
+        literal.values().removeIf(value -> value.toString().contains("${"));
+        add(rules, literal, project);
+    }
+
+    private static void add(Set<Rule> rules, Properties properties, MavenProject project)
+            throws MavenExecutionException {
+        for (String name : new TreeSet<>(properties.stringPropertyNames())) {
+            if (name.startsWith(PREFIX)) {
+                rules.add(parse(name, properties.getProperty(name), project));
+            } else if (name.toLowerCase(Locale.ROOT).startsWith("globalexclusion")) {
+                throw invalid("property " + name + " must start with '" + PREFIX + "'", project);
+            }
+        }
+    }
+
+    private static Rule parse(String name, String value, MavenProject project) throws MavenExecutionException {
+        String[] parts = value.trim().split(":", -1);
+        if (parts.length != 2 || !PART.matcher(parts[0]).matches() || !PART.matcher(parts[1]).matches()
+                || (parts[0].equals("*") && parts[1].equals("*"))) {
+            throw invalid(name + " is '" + value + "', expected groupId:artifactId where one of them may be '*'",
+                    project);
+        }
+        return new Rule(parts[0], parts[1]);
+    }
+
+    private static MavenExecutionException invalid(String problem, MavenProject project) {
+        return new MavenExecutionException(
+                "Invalid global exclusion in " + project.getArtifactId() + ": " + problem, project.getFile());
+    }
+
+    private static void exclude(MavenProject project, List<Rule> rules) {
+        for (Dependency dependency : project.getDependencies()) {
+            for (Rule rule : rules) {
+                boolean present = dependency.getExclusions().stream()
+                        .anyMatch(e -> rule.groupId().equals(e.getGroupId())
+                                && rule.artifactId().equals(e.getArtifactId()));
+                if (!present) {
+                    Exclusion exclusion = new Exclusion();
+                    exclusion.setGroupId(rule.groupId());
+                    exclusion.setArtifactId(rule.artifactId());
+                    dependency.addExclusion(exclusion);
+                }
+            }
+        }
+    }
+
+    /** Logs each banned artifact with one path to it. Returns false if the graph could not be read. */
+    private boolean report(
+            MavenSession session, MavenProject project, List<Rule> rules, Set<Rule> unused, List<String> declared) {
+        ArtifactTypeRegistry types = RepositoryUtils.newArtifactTypeRegistry(artifactHandlers);
+        CollectRequest request = new CollectRequest();
+        request.setRepositories(project.getRemoteProjectRepositories());
+        project.getDependencies()
+                .forEach(d -> request.addDependency(RepositoryUtils.toDependency(d, types)));
+        DependencyManagement management = project.getDependencyManagement();
+        if (management != null) {
+            management.getDependencies()
+                    .forEach(d -> request.addManagedDependency(RepositoryUtils.toDependency(d, types)));
+        }
+        try {
+            DefaultRepositorySystemSession repositorySession =
+                    new DefaultRepositorySystemSession(session.getRepositorySession());
+            repositorySession.setWorkspaceReader(
+                    new ReactorPoms(session.getAllProjects(), repositorySession.getWorkspaceReader()));
+            // No conflict resolution: a subtree that loses a version conflict now can win it once a banned node is
+            // gone, so its bans are in effect and must be seen.
+            repositorySession.setDependencyGraphTransformer(null);
+            DependencyNode root = repositorySystem
+                    .collectDependencies(repositorySession, request)
+                    .getRoot();
+            Map<String, String> removed = new LinkedHashMap<>();
+            Set<List<DependencyNode>> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+            root.getChildren().forEach(child -> find(child, "", rules, unused, removed, visited));
+            // A root child that still matches was declared under other coordinates and relocated here.
+            for (DependencyNode child : root.getChildren()) {
+                Artifact artifact = child.getArtifact();
+                for (Rule rule : rules) {
+                    if (rule.matches(artifact.getGroupId(), artifact.getArtifactId())) {
+                        String coordinates =
+                                artifact.getGroupId() + ":" + artifact.getArtifactId() + ":" + artifact.getVersion();
+                        removed.remove(coordinates);
+                        declared.add(project.getArtifactId() + " gets " + coordinates
+                                + ", reached by a direct declaration (relocated from " + child.getRelocations()
+                                + "), banned by " + rule);
+                        break;
+                    }
+                }
+            }
+            removed.forEach((artifact, detail) ->
+                    LOG.info("{}: excluding {} {}", project.getArtifactId(), artifact, detail));
+            return true;
+        } catch (DependencyCollectionException e) {
+            LOG.warn("{}: exclusions applied, but the report is unavailable: {}",
+                    project.getArtifactId(), e.getMessage());
+            return false;
+        }
+    }
+
+    /** {@code visited} holds child lists already walked: without conflict resolution the graph repeats them. */
+    private static void find(DependencyNode node, String path, List<Rule> rules, Set<Rule> unused,
+            Map<String, String> removed, Set<List<DependencyNode>> visited) {
+        Artifact artifact = node.getArtifact();
+        String coordinates = artifact.getGroupId() + ":" + artifact.getArtifactId() + ":" + artifact.getVersion();
+        for (Rule rule : rules) {
+            if (matches(rule, node)) {
+                markUsed(node, rules, unused, Collections.newSetFromMap(new IdentityHashMap<>()));
+                removed.putIfAbsent(coordinates, "via " + path);
+                return;
+            }
+        }
+        if (visited.add(node.getChildren())) {
+            String next = path.isEmpty() ? coordinates : path + " > " + coordinates;
+            node.getChildren().forEach(child -> find(child, next, rules, unused, removed, visited));
+        }
+    }
+
+    /** Rules matching below an excluded artifact are still wanted: they must not be reported as unused. */
+    private static void markUsed(
+            DependencyNode node, List<Rule> rules, Set<Rule> unused, Set<List<DependencyNode>> visited) {
+        rules.stream().filter(rule -> matches(rule, node)).forEach(unused::remove);
+        if (visited.add(node.getChildren())) {
+            node.getChildren().forEach(child -> markUsed(child, rules, unused, visited));
+        }
+    }
+
+    /** A ban on a relocated (old) name still removes the artifact, so it counts as a match. */
+    private static boolean matches(Rule rule, DependencyNode node) {
+        return Stream.concat(Stream.of(node.getArtifact()), node.getRelocations().stream())
+                .anyMatch(artifact -> rule.matches(artifact.getGroupId(), artifact.getArtifactId()));
+    }
+}

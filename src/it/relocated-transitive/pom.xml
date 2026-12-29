@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>it.relocatedtransitive</groupId><artifactId>parent</artifactId><version>1.0</version>
+  <packaging>pom</packaging>
+  <modules><module>lib</module><module>app</module></modules>
+  <properties>
+  </properties>
+  <build><plugins>
+    <plugin>
+      <groupId>io.github.hbenali</groupId><artifactId>global-exclusions-maven-plugin</artifactId>
+      <version>@project.version@</version><extensions>true</extensions>
+    </plugin>
+    <plugin>
+      <groupId>org.apache.maven.plugins</groupId><artifactId>maven-dependency-plugin</artifactId><version>3.11.0</version>
+      <executions><execution><phase>package</phase><goals><goal>build-classpath</goal></goals>
+        <configuration><outputFile>${project.build.directory}/classpath.txt</outputFile></configuration>
+      </execution></executions>
+    </plugin>
+  </plugins></build>
+</project>

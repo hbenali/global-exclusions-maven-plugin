@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>it</groupId><artifactId>conflict-loser</artifactId><version>1.0</version>
+  <properties>
+    <globalExclusions.b>t:b</globalExclusions.b>
+    <globalExclusions.d>t:d</globalExclusions.d>
+  </properties>
+  <repositories><repository><id>fixtures</id><url>file://${project.basedir}/repo</url></repository></repositories>
+  <dependencies><dependency><groupId>t</groupId><artifactId>a</artifactId><version>1</version></dependency><dependency><groupId>t</groupId><artifactId>x</artifactId><version>1</version></dependency></dependencies>
+  <build><plugins><plugin>
+    <groupId>io.github.hbenali</groupId><artifactId>global-exclusions-maven-plugin</artifactId>
+    <version>@project.version@</version><extensions>true</extensions>
+  </plugin></plugins></build>
+</project>
