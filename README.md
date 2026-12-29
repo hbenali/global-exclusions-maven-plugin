@@ -7,6 +7,11 @@ dependency ([apache/maven#4412](https://github.com/apache/maven/issues/4412)).
 [Maven Central](https://central.sonatype.com/artifact/io.github.hbenali/global-exclusions-maven-plugin): declare the
 plugin and Maven downloads it. MIT licensed.
 
+## Requirements
+
+Maven 3.9 or later, running on Java 17 or later. CI tests the newest release of each Maven line from 3.9 on, weekly and
+on every push (today 3.9.16, 3.10.3 and 4.0.0-rc-7). 3.9.0 to 3.9.15 are untested.
+
 ## Use
 
 In the parent POM, declare the plugin once, then one property per banned artifact:
@@ -29,12 +34,12 @@ In the parent POM, declare the plugin once, then one property per banned artifac
 </build>
 ```
 
-Property names starting with `globalexclusion` (any case) are reserved: a misspelled prefix fails the build.
-
 The property name after `globalExclusions.` is free. The value is `groupId:artifactId`; one of the two may be `*`, and
 `*` must be the whole value. A module gets its own bans, those of its active profiles and those of all its parents. A
 child can add bans, not remove them, even by reusing a property name. A malformed value fails the build, and so does a
 banned artifact that a module declares directly, including one Maven relocates to a banned name.
+
+Property names starting with `globalexclusion` (any case) are reserved, so that a misspelled prefix fails the build.
 
 The build log shows each removed artifact with one path for each direct dependency that brings it in, and warns about
 bans that matched nothing in the projects of that build.
@@ -63,10 +68,9 @@ On Apache Flink 1.20.0 (about 180 modules), `mvn -o validate` took 4.0 s without
 - Plugin dependencies are not touched, only project dependencies.
 - A ban covers every classifier of an artifact: you cannot swap one variant for another (guice for `guice:no_aop`).
 - IDEs may not run build extensions when importing a project, so their classpath can differ. Not tested.
-- CI tests the newest release of each Maven line from 3.9 on, weekly and on every push (today 3.9.16, 3.10.3 and
-  4.0.0-rc-7). 3.9.0 to 3.9.15 are untested.
 - `-DglobalExclusions.x=...` on the command line is not read: bans live in POMs or settings profiles.
 - A property written with a `${...}` placeholder can be replaced by a child or profile reusing its name.
-- If Maven cannot read a module's dependency graph, then in the default mode the exclusions still apply, but there is no report for it and a
-  direct declaration of a relocated artifact goes unnoticed (a warning says the report is unavailable).
+- If Maven cannot read a module's dependency graph, then in the default mode the exclusions still apply, but there is
+  no report for it and a direct declaration of a relocated artifact goes unnoticed (a warning says the report is
+  unavailable).
 - A `${...}` placeholder in a ban must be resolvable in the POM that declares it, not only in a child.
