@@ -67,7 +67,8 @@ On Apache Flink 1.20.0 (about 180 modules), `mvn -o validate` took 4.0 s without
 - **Consumers of your published artifacts are not affected.** The installed and deployed POMs are your original ones.
 - Plugin dependencies are not touched, only project dependencies.
 - A ban covers every classifier of an artifact: you cannot swap one variant for another (guice for `guice:no_aop`).
-- IDEs may not run build extensions when importing a project, so their classpath can differ. Not tested.
+- IDE import: IntelliJ IDEA Community 2026.3.2 with its bundled Maven 3 leaves banned artifacts out of the module
+  classpaths. Other IDEs, and IntelliJ with Maven 4, are untested.
 - `-DglobalExclusions.x=...` on the command line is not read: bans live in POMs or settings profiles.
 - A property written with a `${...}` placeholder can be replaced by a child or profile reusing its name.
 - If Maven cannot read a module's dependency graph, then in the default mode the exclusions still apply, but there is
