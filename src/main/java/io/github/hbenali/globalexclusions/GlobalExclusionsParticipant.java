@@ -70,14 +70,18 @@ public class GlobalExclusionsParticipant extends AbstractMavenLifecycleParticipa
                 continue;
             }
             configured.put(project, rules);
+            // Dependencies differing only by classifier or type give the same message. Keep one per module, not per
+            // build: two modules can share an artifactId.
+            Set<String> messages = new LinkedHashSet<>();
             for (Dependency dependency : project.getDependencies()) {
                 for (Rule rule : rules) {
                     if (rule.matches(dependency.getGroupId(), dependency.getArtifactId())) {
-                        declared.add(project.getArtifactId() + " declares " + dependency.getGroupId() + ":"
+                        messages.add(project.getArtifactId() + " declares " + dependency.getGroupId() + ":"
                                 + dependency.getArtifactId() + ", banned by " + rule);
                     }
                 }
             }
+            declared.addAll(messages);
         }
         failOn(declared);
 
@@ -89,7 +93,11 @@ public class GlobalExclusionsParticipant extends AbstractMavenLifecycleParticipa
             // Report first: once the exclusions are in place the banned artifacts are gone from the graph.
             MavenProject project = entry.getKey();
             boolean fail = failMode(session, project);
-            boolean read = report(session, project, entry.getValue(), unused, declared, fail ? found : null);
+            Set<String> relocated = new LinkedHashSet<>();
+            Set<String> banned = new LinkedHashSet<>();
+            boolean read = report(session, project, entry.getValue(), unused, relocated, fail ? banned : null);
+            declared.addAll(relocated);
+            found.addAll(banned);
             complete &= read;
             if (!fail) {
                 exclude(project, entry.getValue());
@@ -220,8 +228,8 @@ public class GlobalExclusionsParticipant extends AbstractMavenLifecycleParticipa
      * {@code found} in fail mode. Returns false if the graph could not be read.
      */
     private boolean report(
-            MavenSession session, MavenProject project, List<Rule> rules, Set<Rule> unused, List<String> declared,
-            List<String> found) {
+            MavenSession session, MavenProject project, List<Rule> rules, Set<Rule> unused, Set<String> declared,
+            Set<String> found) {
         ArtifactTypeRegistry types = RepositoryUtils.newArtifactTypeRegistry(artifactHandlers);
         CollectRequest request = new CollectRequest();
         request.setRepositories(project.getRemoteProjectRepositories());
@@ -247,7 +255,7 @@ public class GlobalExclusionsParticipant extends AbstractMavenLifecycleParticipa
             DependencyNode root = repositorySystem
                     .collectDependencies(repositorySession, request)
                     .getRoot();
-            Map<String, List<String>> removed = new LinkedHashMap<>();
+            Map<String, Set<String>> removed = new LinkedHashMap<>();
             for (DependencyNode child : root.getChildren()) {
                 Map<String, String> paths = new LinkedHashMap<>();
                 Set<List<DependencyNode>> visited = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -257,7 +265,7 @@ public class GlobalExclusionsParticipant extends AbstractMavenLifecycleParticipa
                 }
                 find(child, "", rules, unused, winners, paths, visited);
                 paths.forEach((artifact, path) ->
-                        removed.computeIfAbsent(artifact, key -> new ArrayList<>()).add(path));
+                        removed.computeIfAbsent(artifact, key -> new LinkedHashSet<>()).add(path));
             }
             // A root child that still matches was declared under other coordinates and relocated here.
             for (DependencyNode child : root.getChildren()) {

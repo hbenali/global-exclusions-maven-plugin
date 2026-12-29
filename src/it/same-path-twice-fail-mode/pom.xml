@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>it</groupId><artifactId>same-path-twice-fail-mode</artifactId><version>1.0</version>
+  <properties><global-exclusions.fail>true</global-exclusions.fail><globalExclusions.a>commons-logging:commons-logging</globalExclusions.a></properties>
+  <dependencies>
+    <dependency><groupId>commons-beanutils</groupId><artifactId>commons-beanutils</artifactId><version>1.11.0</version></dependency>
+    <dependency><groupId>commons-beanutils</groupId><artifactId>commons-beanutils</artifactId><version>1.11.0</version><classifier>sources</classifier></dependency>
+  </dependencies>
+  <build><plugins>
+    <plugin>
+      <groupId>io.github.hbenali</groupId><artifactId>global-exclusions-maven-plugin</artifactId>
+      <version>@project.version@</version><extensions>true</extensions>
+    </plugin>
+  </plugins></build>
+</project>

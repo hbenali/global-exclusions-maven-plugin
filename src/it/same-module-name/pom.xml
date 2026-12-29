@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>it</groupId><artifactId>same-module-name</artifactId><version>1.0</version><packaging>pom</packaging>
+  <modules><module>a</module><module>b</module></modules>
+  <properties><globalExclusions.a>commons-beanutils:commons-beanutils</globalExclusions.a></properties>
+  <build><plugins>
+    <plugin>
+      <groupId>io.github.hbenali</groupId><artifactId>global-exclusions-maven-plugin</artifactId>
+      <version>@project.version@</version><extensions>true</extensions>
+    </plugin>
+  </plugins></build>
+</project>
