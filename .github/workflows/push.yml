@@ -2,15 +2,38 @@ name: Build, Test and Release
 on:
   push:
   pull_request:
+  schedule:
+    # Weekly, so that a new Maven release is tested without waiting for a commit.
+    - cron: '29 4 * * 1'
 
 permissions:
   contents: read
 
 jobs:
+  versions:
+    name: Find Maven versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      maven: ${{ steps.find.outputs.maven }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: find
+        run: |
+          versions=$(python3 .github/scripts/maven-versions.py)
+          echo "maven=$versions" >> "$GITHUB_OUTPUT"
+
   test:
-    name: Test
+    name: Maven ${{ matrix.maven }}
+    needs: versions
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        maven: ${{ fromJSON(needs.versions.outputs.maven) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -20,7 +43,21 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: maven
-      - run: mvn -B -ntp verify
+      - name: Download Maven and check its checksum
+        env:
+          VERSION: ${{ matrix.maven }}
+        run: |
+          cd "$RUNNER_TEMP"
+          file=apache-maven-$VERSION-bin.tar.gz
+          url=https://repo1.maven.org/maven2/org/apache/maven/apache-maven/$VERSION/$file
+          curl -fsSLO "$url"
+          echo "$(curl -fsSL "$url.sha512" | cut -d' ' -f1)  $file" | sha512sum -c -
+          tar xzf "$file"
+      # Built with the runner's Maven; the integration tests run on the matrix version.
+      - name: Build and test
+        env:
+          VERSION: ${{ matrix.maven }}
+        run: mvn -B -ntp verify "-Dinvoker.mavenHome=$RUNNER_TEMP/apache-maven-$VERSION"
 
   release:
     name: Release (draft)

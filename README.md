@@ -7,7 +7,7 @@ dependency ([MNG-1977](https://issues.apache.org/jira/browse/MNG-1977)).
 [latest release](https://github.com/hbenali/global-exclusions-maven-plugin/releases/latest):
 
 ```sh
-mvn install:install-file -Dfile=global-exclusions-maven-plugin-0.1.0.jar -DpomFile=global-exclusions-maven-plugin-0.1.0.pom
+mvn install:install-file -Dfile=global-exclusions-maven-plugin-0.1.1.jar -DpomFile=global-exclusions-maven-plugin-0.1.1.pom
 ```
 
 or build it from source with `mvn install`. MIT licensed.
@@ -27,7 +27,7 @@ In the parent POM, declare the plugin once, then one property per banned artifac
     <plugin>
       <groupId>io.github.hbenali</groupId>
       <artifactId>global-exclusions-maven-plugin</artifactId>
-      <version>0.1.0</version>
+      <version>0.1.1</version>
       <extensions>true</extensions>
     </plugin>
   </plugins>
@@ -48,8 +48,10 @@ projects of that build. A ban applies only to the modules that declare or inheri
 
 - **Consumers of your published artifacts are not affected.** The installed and deployed POMs are your original ones.
 - Plugin dependencies are not touched, only project dependencies.
+- A ban covers every classifier of an artifact: you cannot swap one variant for another (guice for `guice:no_aop`).
 - IDEs may not run build extensions when importing a project, so their classpath can differ. Not tested.
-- Tested with Maven 3.9.16 only. Maven 4 and 3.9.0 to 3.9.15 are untested.
+- CI tests the newest release of each Maven line from 3.9 on, weekly and on every push (today 3.9.16, 3.10.3 and
+  4.0.0-rc-7). 3.9.0 to 3.9.15 are untested.
 - `-DglobalExclusions.x=...` on the command line is not read: bans live in POMs or settings profiles.
 - A property written with a `${...}` placeholder can be replaced by a child or profile reusing its name.
 - If Maven cannot read a module's dependency graph, the exclusions still apply, but there is no report for it and a

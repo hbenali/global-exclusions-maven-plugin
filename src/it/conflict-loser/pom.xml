@@ -6,7 +6,9 @@
     <globalExclusions.b>t:b</globalExclusions.b>
     <globalExclusions.d>t:d</globalExclusions.d>
   </properties>
-  <repositories><repository><id>fixtures</id><url>file://${project.basedir}/repo</url></repository></repositories>
+  <repositories><repository><id>fixtures</id><url>file://${project.basedir}/repo</url>
+    <!-- hand-written fixtures without checksums, which Maven 4 refuses by default -->
+    <releases><checksumPolicy>ignore</checksumPolicy></releases></repository></repositories>
   <dependencies><dependency><groupId>t</groupId><artifactId>a</artifactId><version>1</version></dependency><dependency><groupId>t</groupId><artifactId>x</artifactId><version>1</version></dependency></dependencies>
   <build><plugins><plugin>
     <groupId>io.github.hbenali</groupId><artifactId>global-exclusions-maven-plugin</artifactId>

@@ -198,6 +198,8 @@ public class GlobalExclusionsParticipant extends AbstractMavenLifecycleParticipa
             // No conflict resolution: a subtree that loses a version conflict now can win it once a banned node is
             // gone, so its bans are in effect and must be seen.
             repositorySession.setDependencyGraphTransformer(null);
+            // Maven 4's collector also leaves such subtrees unread unless told not to.
+            repositorySession.setConfigProperty("aether.dependencyCollector.bf.skipper", "false");
             DependencyNode root = repositorySystem
                     .collectDependencies(repositorySession, request)
                     .getRoot();

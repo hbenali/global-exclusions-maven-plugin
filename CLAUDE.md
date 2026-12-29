@@ -5,6 +5,7 @@ Maven build extension that applies project-wide dependency exclusions.
 ## Commands
 
 - Build and test: `mvn verify` (integration tests under `src/it/`, run by maven-invoker-plugin).
+- Another Maven: `mvn verify -Dinvoker.mavenHome=/path/to/apache-maven-X`. CI does this for each line.
 - The tests use an empty `src/it/settings.xml`, so they resolve from Maven Central, not from local mirrors.
 
 ## Layout
