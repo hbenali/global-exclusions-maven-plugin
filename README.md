@@ -27,7 +27,7 @@ In the parent POM, declare the plugin once, then one property per banned artifac
     <plugin>
       <groupId>io.github.hbenali</groupId>
       <artifactId>global-exclusions-maven-plugin</artifactId>
-      <version>0.2.1</version>
+      <version>0.2.2</version>
       <extensions>true</extensions>
     </plugin>
   </plugins>
