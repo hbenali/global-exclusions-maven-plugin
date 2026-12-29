@@ -51,9 +51,10 @@ bans that matched nothing in the projects of that build.
 ```
 
 With this property (or `-Dglobal-exclusions.fail=true`) nothing is removed: the build fails and lists every banned
-artifact in the dependency tree with its paths. Paths only go through the versions Maven
-picks: what sits below a version-conflict loser does not count. A child or profile can turn this
-on, never off. The build also fails if a dependency graph cannot be read.
+artifact in the dependency tree with its paths. Paths only go through the versions Maven picks: what sits below a
+version-conflict loser does not count. If two dependencies ask for different versions of a banned artifact, only the
+path to the picked one is listed; the next run shows the other. A child or profile can turn this on, never off. The
+build also fails if a dependency graph cannot be read.
 
 A ban applies only to the modules that declare or inherit it: put it in the common parent.
 
