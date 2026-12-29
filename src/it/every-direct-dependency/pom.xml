@@ -3,7 +3,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>it</groupId><artifactId>every-direct-dependency</artifactId><version>1.0</version>
   <properties><globalExclusions.a>commons-logging:commons-logging</globalExclusions.a></properties>
-  <dependencies><dependency><groupId>org.apache.httpcomponents</groupId><artifactId>httpclient</artifactId><version>4.5.14</version></dependency><dependency><groupId>commons-beanutils</groupId><artifactId>commons-beanutils</artifactId><version>1.9.4</version></dependency></dependencies>
+  <dependencies><dependency><groupId>org.apache.httpcomponents</groupId><artifactId>httpclient</artifactId><version>4.5.14</version></dependency><dependency><groupId>commons-beanutils</groupId><artifactId>commons-beanutils</artifactId><version>1.11.0</version></dependency></dependencies>
   <build><plugins>
     <plugin>
       <groupId>io.github.hbenali</groupId><artifactId>global-exclusions-maven-plugin</artifactId>

@@ -7,7 +7,7 @@ dependency ([apache/maven#4412](https://github.com/apache/maven/issues/4412)).
 [latest release](https://github.com/hbenali/global-exclusions-maven-plugin/releases/latest):
 
 ```sh
-mvn install:install-file -Dfile=global-exclusions-maven-plugin-0.2.0.jar -DpomFile=global-exclusions-maven-plugin-0.2.0.pom
+mvn install:install-file -Dfile=global-exclusions-maven-plugin-0.2.1.jar -DpomFile=global-exclusions-maven-plugin-0.2.1.pom
 ```
 
 or build it from source with `mvn install`. MIT licensed.
@@ -27,7 +27,7 @@ In the parent POM, declare the plugin once, then one property per banned artifac
     <plugin>
       <groupId>io.github.hbenali</groupId>
       <artifactId>global-exclusions-maven-plugin</artifactId>
-      <version>0.2.0</version>
+      <version>0.2.1</version>
       <extensions>true</extensions>
     </plugin>
   </plugins>
@@ -51,10 +51,9 @@ bans that matched nothing in the projects of that build.
 ```
 
 With this property (or `-Dglobal-exclusions.fail=true`) nothing is removed: the build fails and lists every banned
-artifact in the dependency tree with its paths. Paths only go through the versions Maven picks: what sits below a
-version-conflict loser does not count. If two dependencies ask for different versions of a banned artifact, only the
-path to the picked one is listed; the next run shows the other. A child or profile can turn this on, never off. The
-build also fails if a dependency graph cannot be read.
+artifact in the dependency tree, with one path for each direct dependency that brings it in. The version shown is the
+one that path asks for, which may not be the one Maven picks. What sits below a version-conflict loser does not count.
+A child or profile can turn this on, never off. The build also fails if a dependency graph cannot be read.
 
 A ban applies only to the modules that declare or inherit it: put it in the common parent.
 

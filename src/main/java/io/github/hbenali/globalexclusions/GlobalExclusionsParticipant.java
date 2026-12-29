@@ -316,9 +316,14 @@ public class GlobalExclusionsParticipant extends AbstractMavenLifecycleParticipa
             Map<String, String> winners, Map<String, String> removed, Set<List<DependencyNode>> visited) {
         Artifact artifact = node.getArtifact();
         String coordinates = artifact.getGroupId() + ":" + artifact.getArtifactId() + ":" + artifact.getVersion();
-        if (winners != null && !artifact.getBaseVersion().equals(winners.get(conflictKey(artifact)))) {
-            return; // not in the tree, and neither is anything it would bring through this path
+        // In fail mode: the version Maven picks for this artifact, null if it is not in the tree at all.
+        String winner = winners == null ? null : winners.get(conflictKey(artifact));
+        if (winners != null && winner == null) {
+            return;
         }
+        // Nothing below another version than the picked one reaches the tree. A banned artifact is still listed when
+        // a path asks for another version: that dependency brings it in too.
+        boolean loser = winner != null && !winner.equals(artifact.getBaseVersion());
         for (Rule rule : rules) {
             if (matches(rule, node)) {
                 markUsed(node, rules, unused, Collections.newSetFromMap(new IdentityHashMap<>()));
@@ -326,10 +331,10 @@ public class GlobalExclusionsParticipant extends AbstractMavenLifecycleParticipa
                 if (winners == null) {
                     return; // excluding it takes its whole subtree
                 }
-                break; // nothing is removed in fail mode: what is below is in the tree too
+                break; // nothing is removed in fail mode: what is below the picked version is in the tree too
             }
         }
-        if (visited.add(node.getChildren())) {
+        if (!loser && visited.add(node.getChildren())) {
             String next = path.isEmpty() ? coordinates : path + " > " + coordinates;
             node.getChildren().forEach(child -> find(child, next, rules, unused, winners, removed, visited));
         }
